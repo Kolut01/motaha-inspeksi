@@ -1,0 +1,79 @@
+# Bangun APK "MOTAHA Inspeksi" dari berkas web di repo ini (Capacitor) dan terbitkan sebagai Rilis GitHub.
+# Jalan otomatis saat ada tag v2026-10-18.N (versi = VERSI_PWA di app.js), atau manual: Actions › Bangun APK › Run workflow.
+# Tanda tangan APK: secret KEYSTORE_B64 (keystore base64) & KEYSTORE_PASS. Tanpa secret, APK ditandatangani kunci debug
+# (bisa dipasang, tetapi pembaruan berikutnya harus uninstall dulu bila kuncinya berubah).
+name: Bangun APK
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      # Android SDK sudah terpasang di runner ubuntu-latest (ANDROID_HOME).
+      - name: Versi
+        id: v
+        run: |
+          VERSI=$(grep -oP "VERSI_PWA = '\K[^']+" app.js)
+          KODE=$(echo "$VERSI" | awk -F'[-.]' '{printf "%d", ($1$2$3)*100+$4}')
+          echo "versi=$VERSI" >> $GITHUB_OUTPUT
+          echo "kode=$KODE" >> $GITHUB_OUTPUT
+          echo "Versi $VERSI ($KODE)"
+      - name: Siapkan berkas web
+        run: |
+          mkdir -p www
+          cp index.html app.js exif.js konfigurasi.js manifest.webmanifest ikon-*.png www/
+          echo "window.MOTAHA_REPO = '${{ github.repository }}';" >> www/konfigurasi.js
+      - name: Capacitor Android
+        run: |
+          npm install --no-audit --no-fund
+          npx cap add android
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.location.gps" android:required="false" />\n</manifest>#' $M
+          sed -i "s/versionCode [0-9]*/versionCode ${{ steps.v.outputs.kode }}/; s/versionName \"[^\"]*\"/versionName \"${{ steps.v.outputs.versi }}\"/" android/app/build.gradle
+          # Ikon aplikasi dari ikon-512.png
+          command -v convert >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
+          for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            n=${d%%:*}; s=${d##*:}
+            for f in ic_launcher ic_launcher_round ic_launcher_foreground; do
+              [ -f android/app/src/main/res/mipmap-$n/$f.png ] && convert ikon-512.png -resize ${s}x${s} android/app/src/main/res/mipmap-$n/$f.png || true
+            done
+          done
+          rm -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher*.xml
+          npx cap sync android
+      - name: Kunci tanda tangan
+        env:
+          KS: ${{ secrets.KEYSTORE_B64 }}
+          KP: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > android/app/rilis.jks
+            cat >> android/app/build.gradle <<GRADLE
+          android {
+            signingConfigs { rilis { storeFile file('rilis.jks'); storePassword '$KP'; keyAlias 'pbpd'; keyPassword '$KP' } }
+            buildTypes { release { signingConfig signingConfigs.rilis; minifyEnabled false } }
+          }
+          GRADLE
+            echo "TUGAS=assembleRelease" >> $GITHUB_ENV; echo "APK=android/app/build/outputs/apk/release/app-release.apk" >> $GITHUB_ENV
+          else
+            echo "::warning::Secret KEYSTORE_B64 belum ada — APK ditandatangani kunci debug."
+            echo "TUGAS=assembleDebug" >> $GITHUB_ENV; echo "APK=android/app/build/outputs/apk/debug/app-debug.apk" >> $GITHUB_ENV
+          fi
+      - name: Bangun APK
+        run: cd android && chmod +x gradlew && ./gradlew $TUGAS --no-daemon
+      - name: Terbitkan rilis
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=v${{ steps.v.outputs.versi }}
+          cp "$APK" "MOTAHA-Inspeksi-${{ steps.v.outputs.versi }}.apk"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "MOTAHA Inspeksi $TAG" --notes "APK aplikasi MOTAHA Inspeksi versi ${{ steps.v.outputs.versi }}."
+          gh release upload "$TAG" "MOTAHA-Inspeksi-${{ steps.v.outputs.versi }}.apk" --clobber

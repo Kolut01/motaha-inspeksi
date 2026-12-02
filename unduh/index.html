@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unduh MOTAHA Inspeksi</title><meta name="theme-color" content="#0B2E4A"><link rel="icon" href="../ikon-192.png">
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: #F2F4F7; color: #101820; }
+  .isi { max-width: 520px; margin: 0 auto; padding: 28px 18px 40px; }
+  .logo { display: flex; gap: 14px; align-items: center; margin-bottom: 18px; } .logo img { width: 72px; height: 72px; border-radius: 16px; }
+  .logo b { font-size: 24px; display: block; } .logo small { color: #737F8C; }
+  .panel { background: #fff; border: 1px solid #E2E6EC; border-radius: 16px; padding: 18px; margin-bottom: 14px; }
+  .tombol { display: block; text-align: center; background: #1667B0; color: #fff; text-decoration: none; font-weight: 750; border-radius: 12px; padding: 14px; font-size: 17px; }
+  .tombol.dua { background: #fff; color: #1667B0; border: 1.5px solid #CDD3DB; margin-top: 10px; }
+  ol { padding-left: 20px; margin: 8px 0 0; } li { margin-bottom: 6px; } .catatan { color: #737F8C; font-size: 14px; }
+</style></head><body><div class="isi">
+<div class="logo"><img src="../ikon-192.png" alt=""><div><b>MOTAHA Inspeksi</b><small>Inspeksi jaringan, tindak lanjut, ROW &amp; aset · PLN ULP Kolaka Utara</small></div></div>
+<div class="panel"><p id="info" class="catatan">Mencari versi terbaru…</p><a class="tombol" id="unduh" href="https://github.com/Kolut01/motaha-pbpd/releases/latest">Unduh APK (Android)</a>
+<a class="tombol dua" href="../">Atau buka versi web</a></div>
+<div class="panel"><b>Cara memasang</b><ol>
+<li>Ketuk <b>Unduh APK</b>, tunggu sampai selesai.</li>
+<li>Buka berkas <b>MOTAHA-Inspeksi-….apk</b> dari notifikasi unduhan.</li>
+<li>Bila muncul "Instal aplikasi tidak dikenal", ketuk <b>Setelan</b> › aktifkan <b>Izinkan dari sumber ini</b>, lalu kembali dan ketuk <b>Instal</b>.</li>
+<li>Buka aplikasi <b>MOTAHA Inspeksi</b>, izinkan <b>Kamera</b> dan <b>Lokasi</b>, lalu masuk dengan akun dari admin.</li></ol>
+<p class="catatan">Pembaruan versi baru akan ditawarkan otomatis di dalam aplikasi.</p></div>
+</div>
+<script>
+// Repo dibaca dari alamat halaman (pemilik.github.io/nama-repo/unduh/) supaya tetap benar bila repo diganti nama.
+var REPO = location.hostname.split('.')[0] + '/' + location.pathname.split('/')[1];
+document.getElementById('unduh').href = 'https://github.com/' + REPO + '/releases/latest';
+fetch('https://api.github.com/repos/' + REPO + '/releases/latest').then(function (r) { return r.json(); }).then(function (j) {
+  var a = (j.assets || []).filter(function (x) { return /\.apk$/i.test(x.name); })[0];
+  if (!a) { document.getElementById('info').textContent = 'APK belum tersedia. Sementara pakai versi web.'; return; }
+  document.getElementById('unduh').href = a.browser_download_url;
+  document.getElementById('info').textContent = 'Versi ' + String(j.tag_name).replace(/^v/, '') + ' · ' + (a.size / 1048576).toFixed(1).replace('.', ',') + ' MB · ' + new Date(j.published_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+}).catch(function () { document.getElementById('info').textContent = 'Tidak bisa memeriksa versi — tombol di bawah membuka halaman rilis.'; });
+</script></body></html>

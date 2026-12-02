@@ -1,0 +1,6 @@
+{
+  "appId": "id.plnkolut.motaha.inspeksi",
+  "appName": "MOTAHA Inspeksi",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}

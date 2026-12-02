@@ -1,0 +1,10 @@
+{
+  "name": "motaha-inspeksi",
+  "private": true,
+  "description": "Aplikasi HP MOTAHA Inspeksi — PWA + APK (Capacitor). APK dibangun otomatis oleh GitHub Actions (.github/workflows/apk.yml).",
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/cli": "^6.2.0",
+    "@capacitor/core": "^6.2.0"
+  }
+}
