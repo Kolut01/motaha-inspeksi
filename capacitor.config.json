@@ -1,6 +1,20 @@
 {
   "appId": "id.plnkolut.motaha.inspeksi",
-  "appName": "MOTAHA Inspeksi",
+  "appName": "MOTAHA INSPEKSI",
   "webDir": "www",
-  "android": { "allowMixedContent": false }
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#1667B0"
+    },
+    "PushNotifications": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
+    }
+  }
 }

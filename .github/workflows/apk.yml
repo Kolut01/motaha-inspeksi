@@ -1,5 +1,7 @@
 # Bangun APK "MOTAHA Inspeksi" dari berkas web di repo ini (Capacitor) dan terbitkan sebagai Rilis GitHub.
 # Jalan otomatis saat ada tag v2026-10-18.N (versi = VERSI_PWA di app.js), atau manual: Actions › Bangun APK › Run workflow.
+# Notifikasi push (WO baru): secret GOOGLE_SERVICES_B64 = google-services.json (Firebase) dalam base64. Tanpa secret ini
+# APK tetap jadi, hanya pengingat lokal (17.00) yang aktif.
 # Tanda tangan APK: secret KEYSTORE_B64 (keystore base64) & KEYSTORE_PASS. Tanpa secret, APK ditandatangani kunci debug
 # (bisa dipasang, tetapi pembaruan berikutnya harus uninstall dulu bila kuncinya berubah).
 name: Bangun APK
@@ -32,12 +34,18 @@ jobs:
           mkdir -p www
           cp index.html app.js exif.js konfigurasi.js manifest.webmanifest ikon-*.png www/
           echo "window.MOTAHA_REPO = '${{ github.repository }}';" >> www/konfigurasi.js
+          if [ -n "$GS" ]; then echo "window.MOTAHA_FCM = true;" >> www/konfigurasi.js; else echo "::warning::Secret GOOGLE_SERVICES_B64 belum ada — notifikasi push WO baru tidak aktif."; fi
+        env:
+          GS: ${{ secrets.GOOGLE_SERVICES_B64 }}
       - name: Capacitor Android
+        env:
+          GS: ${{ secrets.GOOGLE_SERVICES_B64 }}
         run: |
           npm install --no-audit --no-fund
           npx cap add android
+          if [ -n "$GS" ]; then echo "$GS" | base64 -d > android/app/google-services.json; fi
           M=android/app/src/main/AndroidManifest.xml
-          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.location.gps" android:required="false" />\n</manifest>#' $M
+          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.location.gps" android:required="false" />\n</manifest>#' $M
           sed -i "s/versionCode [0-9]*/versionCode ${{ steps.v.outputs.kode }}/; s/versionName \"[^\"]*\"/versionName \"${{ steps.v.outputs.versi }}\"/" android/app/build.gradle
           # Ikon aplikasi dari ikon-512.png
           command -v convert >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
