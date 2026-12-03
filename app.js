@@ -6,7 +6,7 @@
  */
 'use strict';
 
-var VERSI_PWA = '2026-10-18.10';
+var VERSI_PWA = '2026-10-18.11';
 var VERSI_SERVER_MIN = '2026-10-12.10'; // script MOTAHA (Apps Script) paling lama yang punya aksi untuk aplikasi HP (menu ROW)
 // Berjalan sebagai APK (Capacitor)? Berkas aplikasi sudah ada di dalam APK -> tanpa service worker;
 // pembaruan dicek ke rilis GitHub (window.MOTAHA_REPO diisi saat APK dibangun).
@@ -2899,7 +2899,10 @@ async function siapkanNotifikasi(minta) {
         PN.addListener('pushNotificationReceived', function (n) { toast((n.title || 'MOTAHA') + (n.body ? ' — ' + n.body : '')); if (S.sesi && !S.sesi.habis) muatData(true); });
         PN.addListener('pushNotificationActionPerformed', function (e) {
           var d = (e.notification && e.notification.data) || {};
-          if (d.jenis === 'woBaru' || d.jenis === 'ringkasPagi') { S.tab = 'input'; S.subIns = 'jtm'; S.woIns = null; S.insForm = false; S.woGardu = null; gambar(); if (S.sesi && !S.sesi.habis) muatData(true); }
+          if (d.jenis === 'woBaru' || d.jenis === 'ringkasPagi' || d.jenis === 'woGardu') {
+            S.tab = 'input'; S.subIns = d.jenis === 'woGardu' ? 'gardu' : 'jtm'; S.woIns = null; S.insForm = false; S.woGardu = null; gambar();
+            if (S.sesi && !S.sesi.habis) muatData(true);
+          }
         });
       }
     }
