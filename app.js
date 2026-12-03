@@ -6,7 +6,7 @@
  */
 'use strict';
 
-var VERSI_PWA = '2026-10-18.11';
+var VERSI_PWA = '2026-10-18.12';
 var VERSI_SERVER_MIN = '2026-10-12.10'; // script MOTAHA (Apps Script) paling lama yang punya aksi untuk aplikasi HP (menu ROW)
 // Berjalan sebagai APK (Capacitor)? Berkas aplikasi sudah ada di dalam APK -> tanpa service worker;
 // pembaruan dicek ke rilis GitHub (window.MOTAHA_REPO diisi saat APK dibangun).
@@ -2307,7 +2307,51 @@ function gambarLaporanPdf(Lib, doc, h, lap, foto, logo) {
 }
 
 /** Simpan / bagikan berkas di HP. */
+/** Blob → base64 (tanpa awalan data:) untuk plugin Filesystem. */
+function blobKeBase64(blob) {
+  return new Promise(function (ok, gagal) {
+    var r = new FileReader();
+    r.onload = function () { ok(String(r.result).split(',')[1] || ''); };
+    r.onerror = function () { gagal(r.error || new Error('Berkas tidak bisa dibaca.')); };
+    r.readAsDataURL(blob);
+  });
+}
+
+/**
+ * Di APK, WebView Android tidak memproses <a download> (berkas tidak muncul). Berkas disimpan lewat plugin Filesystem
+ * ke Documents/MOTAHA (cadangan: penyimpanan aplikasi), lalu langsung dibuka di penampil PDF HP; ada juga tombol Bagikan.
+ */
+async function simpanBerkasApk(blob, nama, status) {
+  var Fs = pluginHp('Filesystem'), Bagi = pluginHp('Share'), Buka = pluginHp('FileOpener');
+  if (!Fs) throw new Error('Plugin penyimpanan belum ada di aplikasi ini — perbarui aplikasi MOTAHA Inspeksi.');
+  var data = await blobKeBase64(blob), hasil = null, lokasi = '';
+  try { hasil = await Fs.writeFile({ path: 'MOTAHA/' + nama, data: data, directory: 'DOCUMENTS', recursive: true }); lokasi = 'Documents/MOTAHA'; }
+  catch (e) { hasil = await Fs.writeFile({ path: nama, data: data, directory: 'CACHE', recursive: true }); lokasi = ''; }
+  var uri = hasil.uri, jenis = blob.type || (/\.zip$/i.test(nama) ? 'application/zip' : 'application/pdf');
+  var buka = function () {
+    if (Buka) return Buka.open({ filePath: uri, contentType: jenis, openWithDefault: true }).catch(function () { return bagikan(); });
+    return bagikan();
+  };
+  var bagikan = function () {
+    if (!Bagi) { toast('Berkas tersimpan' + (lokasi ? ' di ' + lokasi : '') + '.'); return Promise.resolve(); }
+    return Bagi.share({ title: nama, files: [uri], dialogTitle: 'Buka / bagikan ' + nama }).catch(function () {});
+  };
+  if (status) {
+    status.innerHTML = '✅ ' + esc(nama) + (lokasi ? ' · tersimpan di ' + esc(lokasi) : '') +
+      ' · <button class="tombol-teks" type="button" data-b="buka">Buka</button>' + (Bagi ? ' · <button class="tombol-teks" type="button" data-b="bagi">Bagikan (WA, dll.)</button>' : '');
+    var b1 = status.querySelector('[data-b="buka"]'), b2 = status.querySelector('[data-b="bagi"]');
+    if (b1) b1.onclick = buka; if (b2) b2.onclick = bagikan;
+  }
+  await buka();
+}
+
 function simpanBerkasHp(blob, nama, status) {
+  if (DI_APK) {
+    return simpanBerkasApk(blob, nama, status).catch(function (e) {
+      if (status) status.textContent = 'Gagal menyimpan berkas: ' + (e && e.message || e);
+      toast('Gagal menyimpan berkas: ' + (e && e.message || e));
+    });
+  }
   var url = URL.createObjectURL(blob), a = document.createElement('a');
   a.href = url; a.download = nama; document.body.appendChild(a); a.click(); a.remove();
   var bisaBagi = false;
