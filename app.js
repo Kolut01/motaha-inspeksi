@@ -6,7 +6,7 @@
  */
 'use strict';
 
-var VERSI_PWA = '2026-10-18.12';
+var VERSI_PWA = '2026-10-18.13';
 var VERSI_SERVER_MIN = '2026-10-12.10'; // script MOTAHA (Apps Script) paling lama yang punya aksi untuk aplikasi HP (menu ROW)
 // Berjalan sebagai APK (Capacitor)? Berkas aplikasi sudah ada di dalam APK -> tanpa service worker;
 // pembaruan dicek ke rilis GitHub (window.MOTAHA_REPO diisi saat APK dibangun).
@@ -520,8 +520,10 @@ function gambar() {
     if (!S.detail) { isi.insertAdjacentHTML('afterbegin', '<button class="tombol-kembali" type="button" id="tl-kembali">‹ Beranda</button>'); $('#tl-kembali').onclick = function () { pindahTab('beranda'); }; }
   }
   else if (S.tab === 'row') {
-    if (S.subRow === 'real' && !S.wo) { gambarRealisasiHp(isi); if (!S.detailReal) sisipSubTab(isi, 'row', [['wo', 'WO ROW'], ['real', 'Realisasi ROW']], 'real'); }
-    else { gambarRowHp(isi); if (!S.wo && S.dataRow) sisipSubTab(isi, 'row', [['wo', 'WO ROW'], ['real', 'Realisasi ROW']], 'wo'); }
+    var subRow = [['wo', 'WO ROW'], ['real', 'Realisasi'], ['peta', 'Peta ROW']];
+    if (S.subRow === 'real' && !S.wo) { gambarRealisasiHp(isi); if (!S.detailReal) sisipSubTab(isi, 'row', subRow, 'real'); }
+    else if (S.subRow === 'peta' && !S.wo) { gambarPetaRow(isi); sisipSubTab(isi, 'row', subRow, 'peta'); }
+    else { gambarRowHp(isi); if (!S.wo && S.dataRow) sisipSubTab(isi, 'row', subRow, 'wo'); }
   }
   else if (S.tab === 'aset') { if (S.asetForm) { gambarAset(isi); sisipKembaliAset(isi); } else gambarPetaAset(isi); }
   else gambarAntrean(isi);
@@ -533,7 +535,7 @@ function pindahTab(ke, sub) {
   if (ke === 'aset' && S.tab === 'aset' && !sub) S.asetForm = false;
   if (ke === 'row' && S.tab === 'row' && !sub) { S.wo = null; tulisLokal(KUNCI.wo, null); S.formRow = false; }
   if (ke === 'input' && sub) { S.subIns = sub; S.insForm = false; S.woIns = null; S.woForm = null; S.woGardu = null; }
-  if (ke === 'row' && sub) { S.subRow = sub; S.detailReal = null; if (sub === 'real') { S.wo = null; tulisLokal(KUNCI.wo, null); S.formRow = false; } }
+  if (ke === 'row' && sub) { S.subRow = sub; S.detailReal = null; if (sub === 'real' || sub === 'peta') { S.wo = null; tulisLokal(KUNCI.wo, null); S.formRow = false; } }
   S.tab = ke; S.detail = null; S.detailReal = null; S.pesan = null; gambar(); window.scrollTo(0, 0);
 }
 
@@ -1749,6 +1751,22 @@ function realisasiWo(id) {
   return server.concat(antre).sort(function (a, b) { return String(a.waktu) < String(b.waktu) ? -1 : 1; });
 }
 
+/* ----- Kategori ROW: Pemangkasan / Penebangan (JENIS TINDAKAN temuan, JENIS PEKERJAAN realisasi) ----- */
+var KAT_ROW = [{ k: 'Pemangkasan', warna: '#12804A', ikon: '✂️' }, { k: 'Penebangan', warna: '#C2410C', ikon: '🪓' }];
+function katRow(teks) { var t = String(teks || '').toUpperCase(); return t.indexOf('EBANG') !== -1 ? 'Penebangan' : t.indexOf('ANGKAS') !== -1 ? 'Pemangkasan' : ''; }
+function infoKat(k) { return KAT_ROW.filter(function (x) { return x.k === k; })[0] || { k: 'Tanpa kategori', warna: '#667085', ikon: '•' }; }
+function tagKat(k) { var i = infoKat(k); return k ? '<span class="tag tag-kat" style="color:' + i.warna + ';border-color:' + i.warna + '">' + i.ikon + ' ' + esc(k) + '</span>' : ''; }
+function hitungKat(daftar, ambil) {
+  var h = { Pemangkasan: 0, Penebangan: 0 };
+  daftar.forEach(function (x) { var k = katRow(ambil(x)); if (h[k] !== undefined) h[k]++; });
+  return h;
+}
+function htmlHitungKat(h) {
+  return KAT_ROW.filter(function (x) { return h[x.k]; }).map(function (x) {
+    return '<span class="tag tag-kat" style="color:' + x.warna + ';border-color:' + x.warna + '">' + x.ikon + ' ' + h[x.k] + ' ' + x.k.toLowerCase() + '</span>';
+  }).join('');
+}
+
 /**
  * Temuan inspeksi berjenis ROW yang belum dieksekusi pada penyulang (& section bila diisi) — dari data HP.
  * Temuan yang eksekusinya / realisasi penutupnya masih di antrean tidak ikut.
@@ -1844,7 +1862,7 @@ function gambarDaftarWo(isi) {
         '<div class="kartu-judul">' + esc(r.PENYULANG + ' · ' + r['SECTION/SEGMEN']) + '</div>' +
         '<div class="kartu-ket">' + esc(teksTarget(r)) + '</div>' +
         '<div class="kartu-ket">' + esc(r.REGU + (rg ? ' · ' + rg.vendor : '')) + '</div>' +
-        '<div class="tags">' + tagStatusWo(s.status) + (nT && s.status !== 'selesai' ? '<span class="tag tag-belum">' + nT + ' temuan ROW</span>' : '') +
+        '<div class="tags">' + tagStatusWo(s.status) + (nT && s.status !== 'selesai' ? '<span class="tag tag-belum">' + nT + ' temuan ROW</span>' + htmlHitungKat(hitungKat(temuanRowTerbuka(r.PENYULANG, r['SECTION/SEGMEN']), function (t) { return t['JENIS TINDAKAN']; })) : '') +
         (kunci ? '<span class="tag">🔒 Tunggu WO ' + esc(kunci['SECTION/SEGMEN']) + ' selesai</span>' : '') + '</div></button>';
     }).join('') : '<div class="kosong-daftar">Belum ada WO yang dijadwalkan hari ini. Admin membuatnya di dashboard (Monitoring ROW → + Rencana ROW).</div>');
   Array.prototype.forEach.call(document.querySelectorAll('[data-wo]'), function (b) {
@@ -1855,7 +1873,9 @@ function gambarDaftarWo(isi) {
 function gambarDetailWo(isi, wo) {
   var s = statusWo(wo.ID), rg = dataRegu(wo.REGU), rr = realisasiWo(wo.ID), f = S.drafRow;
   var kunci = s.status === 'belum' ? woBerjalanRegu(wo.REGU, wo.ID) : null, hariLain = wo.TANGGAL !== hariIni();
-  var temuan = temuanRowTerbuka(wo.PENYULANG, wo['SECTION/SEGMEN']), jalan = s.status === 'berjalan';
+  var temuanSemua = temuanRowTerbuka(wo.PENYULANG, wo['SECTION/SEGMEN']), jalan = s.status === 'berjalan';
+  var hKat = hitungKat(temuanSemua, function (t) { return t['JENIS TINDAKAN']; }), sKat = S.saringKatRow && hKat[S.saringKatRow] ? S.saringKatRow : '';
+  var temuan = temuanSemua.filter(function (t) { return !sKat || katRow(t['JENIS TINDAKAN']) === sKat; });
   var tombol = '';
   if (!S.absenForm && !hariLain) {
     if (s.status === 'belum') tombol = '<button class="tombol-utama" type="button" id="w-mulai"' + (kunci || !rg ? ' disabled' : '') + '>Mulai</button>';
@@ -1880,9 +1900,14 @@ function gambarDetailWo(isi, wo) {
     (s.status === 'selesai' ? htmlRingkasWo(wo, s.gawang, 'Realisasi WO') + '<p class="catatan">WO selesai. Rinciannya ada di menu <b>Realisasi</b>.</p>' : '') +
     (s.status === 'belum' && !S.absenForm ? '<p class="catatan">Tekan Mulai untuk konfirmasi kehadiran pelaksana. Jam &amp; GPS dicatat otomatis.</p>' : '') + '</div>' +
     (s.status === 'berjalan' || s.status === 'istirahat' ?
-      '<h2 class="judul-bagian">Temuan inspeksi ROW (' + temuan.length + ')</h2>' +
+      '<h2 class="judul-bagian">Temuan inspeksi ROW (' + temuanSemua.length + ')</h2>' +
+      (temuanSemua.length ? '<div class="saring-kat" role="group" aria-label="Saring kategori temuan">' +
+        [['', 'Semua (' + temuanSemua.length + ')']].concat(KAT_ROW.map(function (x) { return [x.k, x.ikon + ' ' + (x.k === 'Penebangan' ? 'Tebang' : 'Pangkas') + ' (' + hKat[x.k] + ')']; })).map(function (o) {
+          return '<button type="button" data-kat-row="' + esc(o[0]) + '" aria-pressed="' + (o[0] === sKat) + '"' + (o[0] === sKat ? ' class="aktif"' : '') + '>' + esc(o[1]) + '</button>';
+        }).join('') + '</div>' : '') +
       (temuan.length ? temuan.map(function (t) {
-        return '<div class="kartu kartu-temuan-row"><div class="kartu-judul">' + esc(tglTampil(t['TANGGAL INSPEKSI'])) + ' · ' + esc(t.ID) + '</div>' +
+        return '<div class="kartu kartu-temuan-row" style="border-left:4px solid ' + infoKat(katRow(t['JENIS TINDAKAN'])).warna + '"><div class="kartu-judul">' + esc(tglTampil(t['TANGGAL INSPEKSI'])) + ' · ' + esc(t.ID) + '</div>' +
+          '<div class="tags">' + tagKat(katRow(t['JENIS TINDAKAN'])) + '</div>' +
           (t['KETERANGAN'] ? '<div class="kartu-ket">' + esc(t['KETERANGAN']) + '</div>' : '') +
           '<div class="kartu-ket">' + esc([t['JENIS TINDAKAN'], t['STATUS IZIN'], t['RENCANA TINDAK LANJUT']].filter(Boolean).join(' · ')) + (t['KOORDINAT'] ? ' · ' + esc(t['KOORDINAT']) : '') + '</div>' +
           htmlFotoServer(t._fotoTemuan, 'Foto temuan') +
@@ -1891,7 +1916,7 @@ function gambarDetailWo(isi, wo) {
             return (ada ? '<div class="tags"><span class="tag tag-draf">✎ Draf tersimpan di HP</span></div>' : '') +
               (jalan ? '<button class="tombol tombol-kecil" type="button" data-real-temuan="' + esc(t.ID) + '">' + (ada ? 'Lanjutkan realisasi temuan ini' : 'Input realisasi temuan ini') + '</button>' : '');
           })() + '</div>';
-      }).join('') : '<div class="kosong-daftar">Tidak ada temuan inspeksi ROW yang belum dieksekusi di ' + esc(wo.PENYULANG + ' · ' + wo['SECTION/SEGMEN']) + '.</div>') +
+      }).join('') : '<div class="kosong-daftar">' + (sKat ? 'Tidak ada temuan ' + esc(sKat.toLowerCase()) + ' yang belum dieksekusi.' : 'Tidak ada temuan inspeksi ROW yang belum dieksekusi di ' + esc(wo.PENYULANG + ' · ' + wo['SECTION/SEGMEN']) + '.') + '</div>') +
       (jalan ? '<button class="tombol tombol-lebar" type="button" id="w-luar">+ Realisasi di luar temuan inspeksi</button>' : '') +
       (drafIni.length ? '<h2 class="judul-bagian">Draf realisasi belum disimpan (' + drafIni.length + ')</h2>' +
         '<p class="catatan">Beberapa temuan boleh dikerjakan bersamaan — draf tersimpan di HP sampai ditekan <b>Simpan realisasi</b>.</p>' +
@@ -1958,13 +1983,20 @@ function bukaFormRealisasi(wo, mode, idTemuan) {
   var f = mode === 'temuan' ? drafTemuan(wo.ID, idTemuan) : null;
   if (!f) {
     f = drafRowBaru(wo.ID, mode, idTemuan);
-    if (idTemuan) { var t = cariTemuan(idTemuan); if (t && t.KOORDINAT) f.koordinat = t.KOORDINAT; }
+    if (idTemuan) {
+      var t = cariTemuan(idTemuan), k = t ? katRow(t['JENIS TINDAKAN']) : '';
+      if (t && t.KOORDINAT) f.koordinat = t.KOORDINAT;
+      if (k && S.dataRow && (S.dataRow.pilihan.jenis || []).indexOf(k) !== -1) f.jenis = k;   // kategori temuan → jenis realisasi
+    }
   }
   S.drafRow = f; simpanDrafRow();
   S.formRow = true; S.pesan = null; gambar(); window.scrollTo(0, 0);
 }
 
 function pasangDetailWo(wo) {
+  Array.prototype.forEach.call(document.querySelectorAll('[data-kat-row]'), function (b) {
+    b.onclick = function () { S.saringKatRow = b.getAttribute('data-kat-row'); gambar(); };
+  });
   $('#w-kembali').onclick = function () { S.wo = null; tulisLokal(KUNCI.wo, null); S.absenForm = null; S.pesan = null; gambar(); window.scrollTo(0, 0); };
   if ($('#w-mulai')) $('#w-mulai').onclick = function () { S.absenForm = { jenis: 'MULAI', hadir: {}, yakin: false }; gambar(); };
   if ($('#w-istirahat')) $('#w-istirahat').onclick = function () { catatAbsen(wo, 'ISTIRAHAT'); };
@@ -2406,6 +2438,96 @@ async function unduhLaporanHp(daftar, tombol, status, jenis) {
     }
   } catch (e) { lapor('Gagal: ' + e.message); }
   tombol.disabled = false; tombol.textContent = teksAwal;
+}
+
+/* ----- Peta ROW: temuan inspeksi ROW yang perlu tindak lanjut + realisasi regu sendiri (7 hari), dibedakan per kategori ----- */
+function llRow(t) {
+  var m = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(String(t || ''));
+  return m && Math.abs(+m[1]) <= 90 && Math.abs(+m[2]) <= 180 && (+m[1] || +m[2]) ? [+m[1], +m[2]] : null;
+}
+/** Titik peta ROW: [{ll, kat, sudah, judul, rinci, tanggal}] — temuan terbuka (belum) dan realisasi (sudah). */
+function titikPetaRow() {
+  var hasil = [], d = S.dataRow || {}, regu = d.reguSaya || '', ditutup = {};
+  var antre = S.antrean.filter(function (x) { return x.aksi === 'simpanRealisasiRow' && aktif(x); }).map(function (x) {
+    var m = x.muatan;
+    return { ID: m.idKlien, TANGGAL: String(m.waktu || '').slice(0, 10), 'JENIS PEKERJAAN': m.jenis, KOORDINAT: m.koordinat, KETERANGAN: m.keterangan, REGU: m.regu,
+      PENYULANG: (cariWo(m.idRencana) || {}).PENYULANG || '', 'SECTION/SEGMEN': (cariWo(m.idRencana) || {})['SECTION/SEGMEN'] || '', 'ID TEMUAN': (m.idTemuan || []).join(', '), _antre: true };
+  });
+  var adaAntre = {}; antre.forEach(function (x) { adaAntre[String(x.ID).toUpperCase()] = 1; });
+  ((d.realisasi || []).filter(function (x) { return !adaAntre[String(x.ID).toUpperCase()]; }).concat(antre)).forEach(function (x) {
+    if (regu && x.REGU && x.REGU !== regu) return;
+    String(x['ID TEMUAN'] || '').split(',').forEach(function (id) { if (id.trim()) ditutup[id.trim()] = 1; });
+    var ll = llRow(x.KOORDINAT); if (!ll) return;
+    hasil.push({ ll: ll, kat: katRow(x['JENIS PEKERJAAN']), sudah: true, antre: !!x._antre, tanggal: x.TANGGAL || '',
+      judul: (x.PENYULANG || '') + (x['SECTION/SEGMEN'] ? ' · ' + x['SECTION/SEGMEN'] : ''),
+      rinci: 'Realisasi ' + tglTampil(x.TANGGAL) + (x.REGU ? ' · ' + x.REGU : '') + (x['ID TEMUAN'] ? '<br>Menutup temuan ' + esc(x['ID TEMUAN']) : '<br>Di luar temuan inspeksi') +
+        (x.KETERANGAN ? '<br>' + esc(x.KETERANGAN) : '') + (x._antre ? '<br><i>Belum terkirim</i>' : '') });
+  });
+  if (S.data) daftarTemuan().forEach(function (t) {
+    if (String(t['JENIS TEMUAN'] || '').toUpperCase() !== 'ROW' || ditutup[t.ID]) return;
+    var ll = llRow(t.KOORDINAT); if (!ll) return;
+    hasil.push({ ll: ll, kat: katRow(t['JENIS TINDAKAN']), sudah: false, tanggal: t['TANGGAL INSPEKSI'] || '',
+      judul: (t.PENYULANG || '') + (t['SECTION/SEGMEN'] ? ' · ' + t['SECTION/SEGMEN'] : ''),
+      rinci: 'Temuan ' + esc(t.ID) + ' · inspeksi ' + tglTampil(t['TANGGAL INSPEKSI']) + (t['STATUS IZIN'] ? '<br>Izin: ' + esc(t['STATUS IZIN']) : '') +
+        (t['RENCANA TINDAK LANJUT'] ? ' · ' + esc(t['RENCANA TINDAK LANJUT']) : '') + (t.KETERANGAN ? '<br>' + esc(t.KETERANGAN) : '') });
+  });
+  return hasil;
+}
+function gambarPetaRow(isi) {
+  if (!S.dataRow) { gambarRowHp(isi); return; }
+  var semua = titikPetaRow(), sk = S.petaRowKat || '', ss = S.petaRowStatus || '';
+  var tampil = semua.filter(function (t) { return (!sk || t.kat === sk) && (!ss || (ss === 'sudah') === t.sudah); });
+  var n = function (f) { return semua.filter(f).length; };
+  var chip = function (attr, nilai, aktifNya, label) {
+    return '<button type="button" ' + attr + '="' + nilai + '" aria-pressed="' + (nilai === aktifNya) + '"' + (nilai === aktifNya ? ' class="aktif"' : '') + '>' + label + '</button>';
+  };
+  isi.innerHTML = '<h1>Peta ROW</h1><p class="sub">Temuan inspeksi ROW yang perlu tindak lanjut dan realisasi ' +
+    (S.dataRow.reguSaya ? 'regu ' + esc(S.dataRow.reguSaya) : 'semua regu') + ' 7 hari terakhir.</p>' + htmlPesan() +
+    '<div class="saring-kat">' + chip('data-pr-kat', '', sk, 'Semua') + KAT_ROW.map(function (x) { return chip('data-pr-kat', x.k, sk, x.ikon + ' ' + x.k); }).join('') + '</div>' +
+    '<div class="saring-kat">' + chip('data-pr-st', '', ss, 'Semua status') + chip('data-pr-st', 'belum', ss, '○ Perlu TL') + chip('data-pr-st', 'sudah', ss, '● Sudah realisasi') + '</div>' +
+    '<div class="pr-wadah"><div id="pr-peta" class="pr-peta"></div><div class="pa-pesan" id="pr-pesan" hidden></div>' +
+    '<button type="button" class="pa-saya" id="pr-saya" aria-label="Ke lokasi saya">' + IKON.saya + '</button></div>' +
+    '<div class="pr-ringkas">' + KAT_ROW.map(function (x) {
+      return '<div class="pr-kat" style="border-color:' + x.warna + '"><b style="color:' + x.warna + '">' + x.ikon + ' ' + x.k + '</b>' +
+        '<span><i class="pr-titik" style="border-color:' + x.warna + '"></i>Perlu tindak lanjut <b>' + n(function (t) { return t.kat === x.k && !t.sudah; }) + '</b></span>' +
+        '<span><i class="pr-titik penuh" style="border-color:' + x.warna + ';background:' + x.warna + '"></i>Sudah realisasi <b>' + n(function (t) { return t.kat === x.k && t.sudah; }) + '</b></span></div>';
+    }).join('') + '</div>' +
+    (n(function (t) { return !t.kat; }) ? '<p class="catatan">' + n(function (t) { return !t.kat; }) + ' titik tanpa kategori (abu-abu).</p>' : '') +
+    '<p class="catatan">Hanya titik yang punya koordinat. Temuan dari data inspeksi di HP — perbarui lewat menu akun bila perlu.</p>';
+  Array.prototype.forEach.call(isi.querySelectorAll('[data-pr-kat]'), function (b) { b.onclick = function () { S.petaRowKat = b.getAttribute('data-pr-kat'); gambar(); }; });
+  Array.prototype.forEach.call(isi.querySelectorAll('[data-pr-st]'), function (b) { b.onclick = function () { S.petaRowStatus = b.getAttribute('data-pr-st'); gambar(); }; });
+  muatLeafletHp().then(function (L) {
+    if (!document.getElementById('pr-peta')) return;
+    var peta = L.map('pr-peta', { zoomControl: false, maxZoom: 21 });
+    var lapisan = {
+      'Peta': L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 21, maxNativeZoom: 19, attribution: '© OpenStreetMap' }),
+      'Satelit': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Citra © Esri' })
+    };
+    (lapisan[S.lapisanPetaRow] || lapisan['Peta']).addTo(peta);
+    L.control.layers(lapisan, null, { position: 'topright' }).addTo(peta);
+    L.control.zoom({ position: 'bottomright' }).addTo(peta);
+    peta.on('baselayerchange', function (e) { S.lapisanPetaRow = e.name; });
+    var kena = [], urut = function (t) { return (t.kat ? 2 : 0) + (t.sudah ? 1 : 0); };   // tanpa kategori di bawah, realisasi paling atas
+    tampil.slice().sort(function (x, y) { return urut(x) - urut(y); }).forEach(function (t) {
+      var w = infoKat(t.kat).warna; kena.push(t.ll);
+      L.circleMarker(t.ll, t.sudah ? { radius: 7, color: '#fff', weight: 2, fillColor: w, fillOpacity: 1, dashArray: t.antre ? '3 3' : null }
+        : { radius: 8, color: w, weight: 3, fillColor: '#fff', fillOpacity: .95 })
+        .bindPopup('<b>' + esc(t.judul) + '</b><br>' + tagKat(t.kat) + ' <small>' + (t.sudah ? '✅ Sudah realisasi' : '⏳ Perlu tindak lanjut') + '</small><br><small>' + t.rinci + '</small>')
+        .addTo(peta);
+    });
+    if (kena.length) peta.fitBounds(L.latLngBounds(kena).pad(0.15), { maxZoom: 17 });
+    else { peta.setView([-3.3, 121.0], 10); var m = $('#pr-pesan'); if (m) { m.hidden = false; m.textContent = 'Tidak ada titik untuk saringan ini.'; } }
+    setTimeout(function () { peta.invalidateSize(); }, 60);
+    $('#pr-saya').onclick = function () {
+      if (!navigator.geolocation) { toast('HP ini tidak mendukung lokasi.'); return; }
+      toast('Mencari lokasi…');
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        var ll = [pos.coords.latitude, pos.coords.longitude];
+        L.circleMarker(ll, { radius: 8, color: '#fff', weight: 3, fillColor: '#1667B0', fillOpacity: 1 }).addTo(peta);
+        peta.setView(ll, Math.max(peta.getZoom(), 17));
+      }, function (e) { toast(e.code === 1 ? 'Izin lokasi ditolak.' : 'Lokasi belum didapat.'); }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 });
+    };
+  }).catch(function (e) { var m = $('#pr-pesan'); if (m) { m.hidden = false; m.textContent = e.message; } });
 }
 
 /* ----- Menu Realisasi: WO yang sudah Selesai (7 hari terakhir) ----- */

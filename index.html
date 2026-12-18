@@ -371,6 +371,20 @@
   .pa-atas input { flex: 1; min-height: 42px; border: 0; border-radius: 11px; padding: 0 12px; font-size: 15px; box-shadow: 0 2px 8px rgba(0,0,0,.18); background: var(--surface); color: var(--text); }
   .pa-tombol { width: 42px; border: 0; border-radius: 11px; background: var(--surface); color: var(--text-2); font-size: 18px; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
   .pa-ringkas { position: absolute; top: 60px; left: 10px; right: 10px; width: max-content; max-width: calc(100% - 20px); background: rgba(11,46,74,.88); color: #fff; font-size: 12.5px; padding: 5px 11px; border-radius: 99px; z-index: 500; }
+  .tag-kat { background: var(--surface); border: 1.5px solid; }
+  .saring-kat { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 6px; margin: 0 0 8px; padding-bottom: 2px; scrollbar-width: none; }
+  .saring-kat button { flex: none; min-height: 36px; padding: 0 11px; border: 1.5px solid var(--line); background: var(--surface); color: var(--text-2); border-radius: 99px; font-weight: 700; font-size: 13px; }
+  .saring-kat button.aktif { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .pr-wadah { position: relative; margin: 0 0 12px; }
+  .pr-peta { height: 58vh; min-height: 320px; border-radius: 14px; border: 1px solid var(--line); overflow: hidden; z-index: 0; }
+  .pr-wadah .pa-saya { bottom: 92px; }
+  .pr-wadah .pa-pesan { z-index: 600; }
+  .pr-ringkas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 8px; }
+  .pr-kat { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid; border-radius: 12px; padding: 8px 10px; display: grid; gap: 4px; font-size: 13px; }
+  .pr-kat span { display: flex; align-items: center; gap: 6px; color: var(--text-2); }
+  .pr-kat span b { margin-left: auto; color: var(--text); }
+  .pr-titik { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 3px solid; background: #fff; box-sizing: border-box; }
+  .pr-titik.penuh { border-width: 2px; }
   .pa-legenda { position: absolute; left: 10px; bottom: 12px; background: var(--surface); border-radius: 10px; padding: 7px 10px; font-size: 12px; display: grid; gap: 3px; box-shadow: 0 2px 8px rgba(0,0,0,.18); z-index: 500; }
   .pa-legenda i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
   .pa-legenda i.antre { background: #fff; border: 2px dashed #1667B0; width: 11px; height: 11px; }
