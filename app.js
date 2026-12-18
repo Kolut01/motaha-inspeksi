@@ -6,7 +6,7 @@
  */
 'use strict';
 
-var VERSI_PWA = '2026-10-18.13';
+var VERSI_PWA = '2026-10-18.14';
 var VERSI_SERVER_MIN = '2026-10-12.10'; // script MOTAHA (Apps Script) paling lama yang punya aksi untuk aplikasi HP (menu ROW)
 // Berjalan sebagai APK (Capacitor)? Berkas aplikasi sudah ada di dalam APK -> tanpa service worker;
 // pembaruan dicek ke rilis GitHub (window.MOTAHA_REPO diisi saat APK dibangun).
@@ -350,8 +350,11 @@ function pasangFoto(id, saatSiap, label, lokasi) {
 
 /* ---------- Koordinat: akurasi GPS wajib ≤ AKURASI_MAKS meter ---------- */
 var AKURASI_MAKS = 10;
+/** Batas akurasi untuk titik temuan inspeksi (di bawah pohon/hutan GPS jarang ≤ 10 m). */
+var AKURASI_TEMUAN = 30;
 /** Pantau GPS sampai akurasi ≤ AKURASI_MAKS m. Selesai dengan {koordinat, akurasi}; gagal dengan Error (pesan berisi akurasi terbaik). */
-function cariLokasiAkurat(batasMs, saatProses) {
+function cariLokasiAkurat(batasMs, saatProses, maks) {
+  maks = maks || AKURASI_MAKS;
   return new Promise(function (ok, gagal) {
     if (!navigator.geolocation) { gagal(new Error('HP ini tidak mendukung lokasi.')); return; }
     var terbaik = null, selesai = false, id = null, jam = null;
@@ -361,35 +364,37 @@ function cariLokasiAkurat(batasMs, saatProses) {
       if (galat) gagal(galat); else ok(terbaik);
     };
     jam = setTimeout(function () {
-      akhiri(new Error(terbaik ? 'Akurasi GPS terbaik ±' + terbaik.akurasi + ' m, belum ≤ ' + AKURASI_MAKS + ' m. Pindah ke tempat terbuka (jauh dari atap/pohon), tunggu sebentar, lalu coba lagi.'
+      akhiri(new Error(terbaik ? 'Akurasi GPS terbaik ±' + terbaik.akurasi + ' m, belum ≤ ' + maks + ' m. Pindah ke tempat terbuka (jauh dari atap/pohon), tunggu sebentar, lalu coba lagi.'
         : 'Lokasi belum didapat. Pastikan GPS/Lokasi HP aktif dan coba di tempat terbuka.'));
     }, batasMs);
     id = navigator.geolocation.watchPosition(function (p) {
       var a = Math.round(p.coords.accuracy);
       if (!terbaik || a < terbaik.akurasi) terbaik = { koordinat: p.coords.latitude.toFixed(6) + ', ' + p.coords.longitude.toFixed(6), akurasi: a };
       if (saatProses) saatProses(a, terbaik.akurasi);
-      if (terbaik.akurasi <= AKURASI_MAKS) akhiri(null);
+      if (terbaik.akurasi <= maks) akhiri(null);
     }, function (e) {
       if (e.code === 1) akhiri(new Error('Izin lokasi ditolak. Aktifkan di pengaturan browser/HP.'));
     }, { enableHighAccuracy: true, timeout: batasMs, maximumAge: 0 });
   });
 }
 /** Tombol "Lokasi saya": hanya mengisi koordinat bila akurasi ≤ AKURASI_MAKS m (maks. 60 detik mencari). */
-function ambilLokasi(saatDapat) {
+function ambilLokasi(saatDapat, maks) {
   if (S.cariLokasi) { toast('Masih mencari lokasi…'); return; }
+  maks = maks || AKURASI_MAKS;
   S.cariLokasi = true;
-  toast('Mencari lokasi (target akurasi ≤ ' + AKURASI_MAKS + ' m)…');
+  toast('Mencari lokasi (target akurasi ≤ ' + maks + ' m)…');
   cariLokasiAkurat(60000, function (a, terbaik) {
-    if (terbaik > AKURASI_MAKS) toast('Menunggu GPS lebih akurat… sekarang ±' + a + ' m (target ≤ ' + AKURASI_MAKS + ' m)');
-  }).then(function (l) { S.cariLokasi = false; saatDapat(l.koordinat, l.akurasi); })
+    if (terbaik > maks) toast('Menunggu GPS lebih akurat… sekarang ±' + a + ' m (target ≤ ' + maks + ' m)');
+  }, maks).then(function (l) { S.cariLokasi = false; saatDapat(l.koordinat, l.akurasi); })
     .catch(function (e) { S.cariLokasi = false; toast(e.message); });
 }
 /** Koordinat dari foto hanya dipakai untuk mengisi form bila akurasinya diketahui dan ≤ AKURASI_MAKS m. */
-function koordinatFotoLayak(foto) { return !!(foto && foto.koordinat && foto.akurasi !== null && foto.akurasi !== undefined && foto.akurasi <= AKURASI_MAKS); }
-function pesanKoordinatFoto(foto) {
+function koordinatFotoLayak(foto, maks) { return !!(foto && foto.koordinat && foto.akurasi !== null && foto.akurasi !== undefined && foto.akurasi <= (maks || AKURASI_MAKS)); }
+function pesanKoordinatFoto(foto, maks) {
+  maks = maks || AKURASI_MAKS;
   if (!foto.koordinat) return 'Foto siap. Koordinat belum didapat — ketuk Lokasi saya.';
   return 'Foto siap. Koordinat foto tidak dipakai (' + (foto.akurasi === null || foto.akurasi === undefined ? 'akurasi tidak diketahui' : 'akurasi ±' + foto.akurasi + ' m') +
-    ', syarat ≤ ' + AKURASI_MAKS + ' m) — ketuk Lokasi saya.';
+    ', syarat ≤ ' + maks + ' m) — ketuk Lokasi saya.';
 }
 
 /* ---------- Pilih titik koordinat di peta (Leaflet, butuh internet) ---------- */
@@ -791,8 +796,8 @@ function gambarInput(isi) {
     '<div class="medan"><span class="label">Rencana tindak lanjut <span class="wajib">*</span></span>' + radio('i-rencana', p.rencana, f.rencana) + '</div>' +
     '<div class="medan"><span class="label">Kebutuhan material <span class="wajib">*</span></span>' + radio('i-material', p.material, f.material) + '</div>' +
     htmlFoto('i-foto', 'Foto temuan', true, f.fotoTemuan) +
-    '<div class="medan"><label for="i-koor">Titik koordinat</label><div class="baris-isian"><input id="i-koor" type="text" inputmode="decimal" value="' + esc(f.koordinat) + '" placeholder="-3.123456, 121.123456">' +
-    '<button class="tombol" type="button" id="i-gps">Lokasi saya</button></div><p class="catatan" id="i-koor-ket">Terisi otomatis dari foto bila kamera menyimpan lokasi.</p></div>' +
+    '<div class="medan"><label for="i-koor">Titik koordinat <span class="wajib">*</span></label><div class="baris-isian"><input id="i-koor" type="text" inputmode="decimal" value="' + esc(f.koordinat) + '" placeholder="-3.123456, 121.123456">' +
+    '<button class="tombol" type="button" id="i-gps">Lokasi saya</button></div><p class="catatan" id="i-koor-ket">Wajib. Terisi otomatis dari foto bila akurasi GPS ≤ ' + AKURASI_TEMUAN + ' m; bila belum, ketuk Lokasi saya.</p></div>' +
     '<div class="medan"><label for="i-ket">Keterangan</label><textarea id="i-ket" placeholder="Uraian temuan, lokasi detail, risiko…">' + esc(f.keterangan) + '</textarea></div>' +
     htmlPetugasLogin('i-pi', 'Nama petugas inspeksi') +
     '<div class="medan"><span class="label">Status temuan <span class="wajib">*</span></span>' + radio('i-status', p.status, f.status || p.status[0]) + '</div>' +
@@ -823,14 +828,14 @@ function pasangInput() {
   });
   pasangFoto('i-foto', function (foto) {
     ambilIsian(); f.fotoTemuan = foto;
-    if (koordinatFotoLayak(foto) && !f.koordinat) { f.koordinat = foto.koordinat; toast('Koordinat diisi dari ' + (foto.sumberKoordinat === 'foto' ? 'lokasi foto' : 'GPS HP') + ' (±' + foto.akurasi + ' m).'); }
-    else if (!f.koordinat) toast(pesanKoordinatFoto(foto));
+    if (koordinatFotoLayak(foto, AKURASI_TEMUAN) && !f.koordinat) { f.koordinat = foto.koordinat; toast('Koordinat diisi dari ' + (foto.sumberKoordinat === 'foto' ? 'lokasi foto' : 'GPS HP') + ' (±' + foto.akurasi + ' m).'); }
+    else if (!f.koordinat) { S.pesan = { jenis: 'galat', teks: pesanKoordinatFoto(foto, AKURASI_TEMUAN) + ' Titik koordinat wajib sebelum disimpan.' }; }
     else toast('Foto siap (' + foto.kb + ' KB).');
     simpanDraf(); gambar();
   });
   pasangFoto('i-foto2', function (foto) { ambilIsian(); f.fotoEksekusi = foto; simpanDraf(); gambar(); });
   $('#i-gps').onclick = function () {
-    ambilLokasi(function (k, akurasi) { ambilIsian(); f.koordinat = k; simpanDraf(); gambar(); toast('Lokasi didapat (±' + akurasi + ' m).'); });
+    ambilLokasi(function (k, akurasi) { ambilIsian(); f.koordinat = k; simpanDraf(); gambar(); toast('Lokasi didapat (±' + akurasi + ' m).'); }, AKURASI_TEMUAN);
   };
   $('#i-kosong').onclick = function () {
     if (!confirm('Kosongkan semua isian form?')) return;
@@ -848,7 +853,8 @@ function pasangInput() {
       opsiTindakan(f.jenis).length && !f.tindakan ? 'Pilih ' + opsiTindakan(f.jenis).join(' / ').toLowerCase() + '.' :
       f.jenis === 'ROW' && !f.izin ? 'Pilih izin pemilik: sudah / belum diizinkan.' :
       !f.rencana ? 'Pilih rencana tindak lanjut.' : !f.material ? 'Pilih kebutuhan material.' :
-      !f.fotoTemuan ? 'Foto temuan wajib dilampirkan.' : f.koordinat && !koordinatSah(f.koordinat) ? 'Titik koordinat tidak sah (contoh: -3.123456, 121.123456).' :
+      !f.fotoTemuan ? 'Foto temuan wajib dilampirkan.' : !f.koordinat ? 'Titik koordinat wajib diisi — ketuk Lokasi saya (akurasi ≤ ' + AKURASI_TEMUAN + ' m).' :
+      !koordinatSah(f.koordinat) ? 'Titik koordinat tidak sah (contoh: -3.123456, 121.123456).' :
       !namaLogin() ? 'Nama akun tidak terbaca — keluar lalu masuk lagi.' : !f.status ? 'Pilih status temuan.' :
       sudah && !f.fotoEksekusi ? 'Foto setelah eksekusi wajib dilampirkan.' : sudah && !namaLogin() ? 'Nama akun tidak terbaca — keluar lalu masuk lagi.' :
       sudah && f.tanggalEksekusi && f.tanggalEksekusi < f.tanggal ? 'Tanggal eksekusi tidak boleh sebelum tanggal inspeksi.' : '';
@@ -1761,6 +1767,23 @@ function hitungKat(daftar, ambil) {
   daftar.forEach(function (x) { var k = katRow(ambil(x)); if (h[k] !== undefined) h[k]++; });
   return h;
 }
+/** Kategori WO dari JENIS PEKERJAAN: 'Pemangkasan' / 'Penebangan', atau '' bila keduanya (gabungan). */
+function katWo(wo) {
+  var t = String((wo || {})['JENIS PEKERJAAN'] || '').toUpperCase(), tebang = t.indexOf('EBANG') !== -1, pangkas = t.indexOf('ANGKAS') !== -1;
+  return tebang && !pangkas ? 'Penebangan' : pangkas && !tebang ? 'Pemangkasan' : '';
+}
+/** Temuan ROW terbuka untuk WO: penyulang & section WO, dan bila WO satu kategori hanya temuan berkategori sama. */
+function temuanWo(wo) {
+  var k = katWo(wo), semua = temuanRowTerbuka(wo.PENYULANG, wo['SECTION/SEGMEN']);
+  return k ? semua.filter(function (t) { return katRow(t['JENIS TINDAKAN']) === k; }) : semua;
+}
+/** Temuan di lokasi WO yang tidak ikut karena kategorinya lain / kosong (untuk catatan). */
+function temuanLuarKatWo(wo) {
+  var k = katWo(wo); if (!k) return { lain: 0, kosong: 0 };
+  var h = { lain: 0, kosong: 0 };
+  temuanRowTerbuka(wo.PENYULANG, wo['SECTION/SEGMEN']).forEach(function (t) { var x = katRow(t['JENIS TINDAKAN']); if (!x) h.kosong++; else if (x !== k) h.lain++; });
+  return h;
+}
 function htmlHitungKat(h) {
   return KAT_ROW.filter(function (x) { return h[x.k]; }).map(function (x) {
     return '<span class="tag tag-kat" style="color:' + x.warna + ';border-color:' + x.warna + '">' + x.ikon + ' ' + h[x.k] + ' ' + x.k.toLowerCase() + '</span>';
@@ -1856,13 +1879,15 @@ function gambarDaftarWo(isi) {
     '<p class="sub">Pilih WO (rencana kerja hari ini) yang akan dikerjakan.</p>' + htmlPesan() +
     '<h2 class="judul-bagian">Rencana hari ini (' + daftar.length + ' WO)</h2>' +
     (daftar.length ? daftar.map(function (r) {
-      var s = statusWo(r.ID, semua), nT = temuanRowTerbuka(r.PENYULANG, r['SECTION/SEGMEN']).length, rg = dataRegu(r.REGU);
+      var s = statusWo(r.ID, semua), tW = temuanWo(r), nT = tW.length, rg = dataRegu(r.REGU), kW = katWo(r);
       var kunci = s.status === 'belum' ? woBerjalanRegu(r.REGU, r.ID) : null;
       return '<button type="button" class="kartu kartu-rencana kartu-wo st-' + s.status + '" data-wo="' + esc(r.ID) + '">' +
         '<div class="kartu-judul">' + esc(r.PENYULANG + ' · ' + r['SECTION/SEGMEN']) + '</div>' +
         '<div class="kartu-ket">' + esc(teksTarget(r)) + '</div>' +
         '<div class="kartu-ket">' + esc(r.REGU + (rg ? ' · ' + rg.vendor : '')) + '</div>' +
-        '<div class="tags">' + tagStatusWo(s.status) + (nT && s.status !== 'selesai' ? '<span class="tag tag-belum">' + nT + ' temuan ROW</span>' + htmlHitungKat(hitungKat(temuanRowTerbuka(r.PENYULANG, r['SECTION/SEGMEN']), function (t) { return t['JENIS TINDAKAN']; })) : '') +
+        '<div class="tags">' + (kW ? tagKat(kW) : '<span class="tag">✂️🪓 Pemangkasan &amp; penebangan</span>') + tagStatusWo(s.status) +
+        (nT && s.status !== 'selesai' ? '<span class="tag tag-belum">' + nT + ' temuan ' + (kW ? kW.toLowerCase() : 'ROW') + '</span>' +
+          (kW ? '' : htmlHitungKat(hitungKat(tW, function (t) { return t['JENIS TINDAKAN']; }))) : '') +
         (kunci ? '<span class="tag">🔒 Tunggu WO ' + esc(kunci['SECTION/SEGMEN']) + ' selesai</span>' : '') + '</div></button>';
     }).join('') : '<div class="kosong-daftar">Belum ada WO yang dijadwalkan hari ini. Admin membuatnya di dashboard (Monitoring ROW → + Rencana ROW).</div>');
   Array.prototype.forEach.call(document.querySelectorAll('[data-wo]'), function (b) {
@@ -1873,8 +1898,8 @@ function gambarDaftarWo(isi) {
 function gambarDetailWo(isi, wo) {
   var s = statusWo(wo.ID), rg = dataRegu(wo.REGU), rr = realisasiWo(wo.ID), f = S.drafRow;
   var kunci = s.status === 'belum' ? woBerjalanRegu(wo.REGU, wo.ID) : null, hariLain = wo.TANGGAL !== hariIni();
-  var temuanSemua = temuanRowTerbuka(wo.PENYULANG, wo['SECTION/SEGMEN']), jalan = s.status === 'berjalan';
-  var hKat = hitungKat(temuanSemua, function (t) { return t['JENIS TINDAKAN']; }), sKat = S.saringKatRow && hKat[S.saringKatRow] ? S.saringKatRow : '';
+  var temuanSemua = temuanWo(wo), jalan = s.status === 'berjalan', kW = katWo(wo), luar = temuanLuarKatWo(wo);
+  var hKat = hitungKat(temuanSemua, function (t) { return t['JENIS TINDAKAN']; }), sKat = !kW && S.saringKatRow && hKat[S.saringKatRow] ? S.saringKatRow : '';
   var temuan = temuanSemua.filter(function (t) { return !sKat || katRow(t['JENIS TINDAKAN']) === sKat; });
   var tombol = '';
   if (!S.absenForm && !hariLain) {
@@ -1885,7 +1910,7 @@ function gambarDetailWo(isi, wo) {
   var drafIni = drafWo(wo.ID).filter(drafBerisi);
   isi.innerHTML = '<button class="tombol-kembali" type="button" id="w-kembali">‹ Semua WO</button>' +
     '<h1>' + esc(wo.PENYULANG + ' · ' + wo['SECTION/SEGMEN']) + '</h1>' + htmlPesan() +
-    '<div class="panel"><div class="tags">' + tagStatusWo(s.status) + '</div>' +
+    '<div class="panel"><div class="tags">' + (kW ? tagKat(kW) : '<span class="tag">✂️🪓 Pemangkasan &amp; penebangan</span>') + tagStatusWo(s.status) + '</div>' +
     '<dl class="rinci"><dt>Target</dt><dd>' + esc(teksTarget(wo)) + '</dd><dt>Regu</dt><dd>' + esc(wo.REGU + (rg ? ' · ' + rg.vendor : '')) + '</dd>' +
     (rg ? '<dt>Koordinator</dt><dd>' + esc(rg.koordinator) + ' · ' + rg.anggota.length + ' anggota</dd>' : '') +
     (wo.KETERANGAN ? '<dt>Keterangan</dt><dd>' + esc(wo.KETERANGAN) + '</dd>' : '') + '</dl>' +
@@ -1900,8 +1925,10 @@ function gambarDetailWo(isi, wo) {
     (s.status === 'selesai' ? htmlRingkasWo(wo, s.gawang, 'Realisasi WO') + '<p class="catatan">WO selesai. Rinciannya ada di menu <b>Realisasi</b>.</p>' : '') +
     (s.status === 'belum' && !S.absenForm ? '<p class="catatan">Tekan Mulai untuk konfirmasi kehadiran pelaksana. Jam &amp; GPS dicatat otomatis.</p>' : '') + '</div>' +
     (s.status === 'berjalan' || s.status === 'istirahat' ?
-      '<h2 class="judul-bagian">Temuan inspeksi ROW (' + temuanSemua.length + ')</h2>' +
-      (temuanSemua.length ? '<div class="saring-kat" role="group" aria-label="Saring kategori temuan">' +
+      '<h2 class="judul-bagian">Temuan ' + (kW ? kW.toLowerCase() : 'inspeksi ROW') + ' (' + temuanSemua.length + ')</h2>' +
+      (kW && (luar.lain || luar.kosong) ? '<p class="catatan">WO ini khusus ' + esc(kW.toLowerCase()) + '. Tidak ditampilkan: ' +
+        [luar.lain ? luar.lain + ' temuan ' + (kW === 'Penebangan' ? 'pemangkasan' : 'penebangan') : '', luar.kosong ? luar.kosong + ' temuan tanpa kategori' : ''].filter(Boolean).join(' dan ') + '.</p>' : '') +
+      (temuanSemua.length && !kW ? '<div class="saring-kat" role="group" aria-label="Saring kategori temuan">' +
         [['', 'Semua (' + temuanSemua.length + ')']].concat(KAT_ROW.map(function (x) { return [x.k, x.ikon + ' ' + (x.k === 'Penebangan' ? 'Tebang' : 'Pangkas') + ' (' + hKat[x.k] + ')']; })).map(function (o) {
           return '<button type="button" data-kat-row="' + esc(o[0]) + '" aria-pressed="' + (o[0] === sKat) + '"' + (o[0] === sKat ? ' class="aktif"' : '') + '>' + esc(o[1]) + '</button>';
         }).join('') + '</div>' : '') +
@@ -1983,6 +2010,7 @@ function bukaFormRealisasi(wo, mode, idTemuan) {
   var f = mode === 'temuan' ? drafTemuan(wo.ID, idTemuan) : null;
   if (!f) {
     f = drafRowBaru(wo.ID, mode, idTemuan);
+    if (katWo(wo) && S.dataRow && (S.dataRow.pilihan.jenis || []).indexOf(katWo(wo)) !== -1) f.jenis = katWo(wo);   // WO satu kategori
     if (idTemuan) {
       var t = cariTemuan(idTemuan), k = t ? katRow(t['JENIS TINDAKAN']) : '';
       if (t && t.KOORDINAT) f.koordinat = t.KOORDINAT;
@@ -2445,44 +2473,63 @@ function llRow(t) {
   var m = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(String(t || ''));
   return m && Math.abs(+m[1]) <= 90 && Math.abs(+m[2]) <= 180 && (+m[1] || +m[2]) ? [+m[1], +m[2]] : null;
 }
-/** Titik peta ROW: [{ll, kat, sudah, judul, rinci, tanggal}] — temuan terbuka (belum) dan realisasi (sudah). */
-function titikPetaRow() {
+/** Tanggal WO yang bisa dipilih di Peta ROW: hari ini + hari-hari sebelumnya yang punya WO (maks. 7). */
+function tglPetaRow() {
+  var t = hariIni(), ada = {}; ada[t] = 1;
+  ((S.dataRow && S.dataRow.rencana) || []).forEach(function (r) { if (r.TANGGAL <= t) ada[r.TANGGAL] = 1; });
+  return Object.keys(ada).sort().reverse().slice(0, 7);
+}
+/** Titik peta ROW untuk satu tanggal: temuan terbuka di lokasi WO tanggal itu (sesuai kategori WO) + realisasi tanggal itu. */
+function titikPetaRow(tgl) {
   var hasil = [], d = S.dataRow || {}, regu = d.reguSaya || '', ditutup = {};
+  var wos = (d.rencana || []).filter(function (r) { return r.TANGGAL === tgl; }), idWo = {};
+  wos.forEach(function (r) { idWo[r.ID] = r; });
   var antre = S.antrean.filter(function (x) { return x.aksi === 'simpanRealisasiRow' && aktif(x); }).map(function (x) {
-    var m = x.muatan;
+    var m = x.muatan, w = cariWo(m.idRencana) || {};
     return { ID: m.idKlien, TANGGAL: String(m.waktu || '').slice(0, 10), 'JENIS PEKERJAAN': m.jenis, KOORDINAT: m.koordinat, KETERANGAN: m.keterangan, REGU: m.regu,
-      PENYULANG: (cariWo(m.idRencana) || {}).PENYULANG || '', 'SECTION/SEGMEN': (cariWo(m.idRencana) || {})['SECTION/SEGMEN'] || '', 'ID TEMUAN': (m.idTemuan || []).join(', '), _antre: true };
+      PENYULANG: w.PENYULANG || '', 'SECTION/SEGMEN': w['SECTION/SEGMEN'] || '', 'ID RENCANA': m.idRencana, 'ID TEMUAN': (m.idTemuan || []).join(', '), _antre: true };
   });
   var adaAntre = {}; antre.forEach(function (x) { adaAntre[String(x.ID).toUpperCase()] = 1; });
   ((d.realisasi || []).filter(function (x) { return !adaAntre[String(x.ID).toUpperCase()]; }).concat(antre)).forEach(function (x) {
     if (regu && x.REGU && x.REGU !== regu) return;
     String(x['ID TEMUAN'] || '').split(',').forEach(function (id) { if (id.trim()) ditutup[id.trim()] = 1; });
+    if (x.TANGGAL !== tgl || (x['ID RENCANA'] && !idWo[x['ID RENCANA']])) return;
     var ll = llRow(x.KOORDINAT); if (!ll) return;
     hasil.push({ ll: ll, kat: katRow(x['JENIS PEKERJAAN']), sudah: true, antre: !!x._antre, tanggal: x.TANGGAL || '',
       judul: (x.PENYULANG || '') + (x['SECTION/SEGMEN'] ? ' · ' + x['SECTION/SEGMEN'] : ''),
-      rinci: 'Realisasi ' + tglTampil(x.TANGGAL) + (x.REGU ? ' · ' + x.REGU : '') + (x['ID TEMUAN'] ? '<br>Menutup temuan ' + esc(x['ID TEMUAN']) : '<br>Di luar temuan inspeksi') +
+      rinci: 'Realisasi ' + tglTampil(x.TANGGAL) + (x.WAKTU ? ' ' + String(x.WAKTU).slice(11, 16) : '') + (x.REGU ? ' · ' + esc(x.REGU) : '') +
+        (x['ID TEMUAN'] ? '<br>Menutup temuan ' + esc(x['ID TEMUAN']) : '<br>Di luar temuan inspeksi') +
         (x.KETERANGAN ? '<br>' + esc(x.KETERANGAN) : '') + (x._antre ? '<br><i>Belum terkirim</i>' : '') });
   });
-  if (S.data) daftarTemuan().forEach(function (t) {
-    if (String(t['JENIS TEMUAN'] || '').toUpperCase() !== 'ROW' || ditutup[t.ID]) return;
-    var ll = llRow(t.KOORDINAT); if (!ll) return;
-    hasil.push({ ll: ll, kat: katRow(t['JENIS TINDAKAN']), sudah: false, tanggal: t['TANGGAL INSPEKSI'] || '',
-      judul: (t.PENYULANG || '') + (t['SECTION/SEGMEN'] ? ' · ' + t['SECTION/SEGMEN'] : ''),
-      rinci: 'Temuan ' + esc(t.ID) + ' · inspeksi ' + tglTampil(t['TANGGAL INSPEKSI']) + (t['STATUS IZIN'] ? '<br>Izin: ' + esc(t['STATUS IZIN']) : '') +
-        (t['RENCANA TINDAK LANJUT'] ? ' · ' + esc(t['RENCANA TINDAK LANJUT']) : '') + (t.KETERANGAN ? '<br>' + esc(t.KETERANGAN) : '') });
+  var sudahAda = {};
+  if (S.data) wos.forEach(function (w) {
+    temuanWo(w).forEach(function (t) {
+      if (ditutup[t.ID] || sudahAda[t.ID]) return; sudahAda[t.ID] = 1;
+      var ll = llRow(t.KOORDINAT); if (!ll) return;
+      hasil.push({ ll: ll, kat: katRow(t['JENIS TINDAKAN']), sudah: false, tanggal: t['TANGGAL INSPEKSI'] || '',
+        judul: (t.PENYULANG || '') + (t['SECTION/SEGMEN'] ? ' · ' + t['SECTION/SEGMEN'] : ''),
+        rinci: 'Temuan ' + esc(t.ID) + ' · inspeksi ' + tglTampil(t['TANGGAL INSPEKSI']) + '<br>WO ' + esc(w.REGU) + (t['STATUS IZIN'] ? '<br>Izin: ' + esc(t['STATUS IZIN']) : '') +
+          (t['RENCANA TINDAK LANJUT'] ? ' · ' + esc(t['RENCANA TINDAK LANJUT']) : '') + (t.KETERANGAN ? '<br>' + esc(t.KETERANGAN) : '') });
+    });
   });
-  return hasil;
+  return { titik: hasil, wo: wos };
 }
 function gambarPetaRow(isi) {
   if (!S.dataRow) { gambarRowHp(isi); return; }
-  var semua = titikPetaRow(), sk = S.petaRowKat || '', ss = S.petaRowStatus || '';
+  var daftarTgl = tglPetaRow(), tgl = daftarTgl.indexOf(S.petaRowTgl) !== -1 ? S.petaRowTgl : daftarTgl[0];
+  var hasilPeta = titikPetaRow(tgl), semua = hasilPeta.titik, wos = hasilPeta.wo, sk = S.petaRowKat || '', ss = S.petaRowStatus || '';
   var tampil = semua.filter(function (t) { return (!sk || t.kat === sk) && (!ss || (ss === 'sudah') === t.sudah); });
   var n = function (f) { return semua.filter(f).length; };
   var chip = function (attr, nilai, aktifNya, label) {
     return '<button type="button" ' + attr + '="' + nilai + '" aria-pressed="' + (nilai === aktifNya) + '"' + (nilai === aktifNya ? ' class="aktif"' : '') + '>' + label + '</button>';
   };
-  isi.innerHTML = '<h1>Peta ROW</h1><p class="sub">Temuan inspeksi ROW yang perlu tindak lanjut dan realisasi ' +
-    (S.dataRow.reguSaya ? 'regu ' + esc(S.dataRow.reguSaya) : 'semua regu') + ' 7 hari terakhir.</p>' + htmlPesan() +
+  isi.innerHTML = '<h1>Peta ROW</h1><p class="sub">Temuan yang perlu tindak lanjut di lokasi WO dan realisasi pada tanggal WO' +
+    (S.dataRow.reguSaya ? ' — regu ' + esc(S.dataRow.reguSaya) : '') + '.</p>' + htmlPesan() +
+    '<div class="saring-kat">' + daftarTgl.map(function (t) { return chip('data-pr-tgl', t, tgl, t === hariIni() ? 'Hari ini' : esc(tglTampil(t))); }).join('') + '</div>' +
+    '<div class="pr-wo">' + (wos.length ? wos.map(function (w) {
+      return '<div><b>' + esc(w.PENYULANG + ' · ' + w['SECTION/SEGMEN']) + '</b> ' + (katWo(w) ? tagKat(katWo(w)) : '<span class="tag">✂️🪓 Gabungan</span>') +
+        (S.dataRow.reguSaya ? '' : ' <small>' + esc(w.REGU) + '</small>') + '</div>';
+    }).join('') : '<div class="catatan">Tidak ada WO pada ' + esc(tglTampil(tgl)) + '.</div>') + '</div>' +
     '<div class="saring-kat">' + chip('data-pr-kat', '', sk, 'Semua') + KAT_ROW.map(function (x) { return chip('data-pr-kat', x.k, sk, x.ikon + ' ' + x.k); }).join('') + '</div>' +
     '<div class="saring-kat">' + chip('data-pr-st', '', ss, 'Semua status') + chip('data-pr-st', 'belum', ss, '○ Perlu TL') + chip('data-pr-st', 'sudah', ss, '● Sudah realisasi') + '</div>' +
     '<div class="pr-wadah"><div id="pr-peta" class="pr-peta"></div><div class="pa-pesan" id="pr-pesan" hidden></div>' +
@@ -2493,7 +2540,8 @@ function gambarPetaRow(isi) {
         '<span><i class="pr-titik penuh" style="border-color:' + x.warna + ';background:' + x.warna + '"></i>Sudah realisasi <b>' + n(function (t) { return t.kat === x.k && t.sudah; }) + '</b></span></div>';
     }).join('') + '</div>' +
     (n(function (t) { return !t.kat; }) ? '<p class="catatan">' + n(function (t) { return !t.kat; }) + ' titik tanpa kategori (abu-abu).</p>' : '') +
-    '<p class="catatan">Hanya titik yang punya koordinat. Temuan dari data inspeksi di HP — perbarui lewat menu akun bila perlu.</p>';
+    '<p class="catatan">Hanya titik yang punya koordinat. Temuan = yang masih terbuka saat ini di lokasi WO (WO satu kategori hanya menampilkan kategori itu).</p>';
+  Array.prototype.forEach.call(isi.querySelectorAll('[data-pr-tgl]'), function (b) { b.onclick = function () { S.petaRowTgl = b.getAttribute('data-pr-tgl'); gambar(); }; });
   Array.prototype.forEach.call(isi.querySelectorAll('[data-pr-kat]'), function (b) { b.onclick = function () { S.petaRowKat = b.getAttribute('data-pr-kat'); gambar(); }; });
   Array.prototype.forEach.call(isi.querySelectorAll('[data-pr-st]'), function (b) { b.onclick = function () { S.petaRowStatus = b.getAttribute('data-pr-st'); gambar(); }; });
   muatLeafletHp().then(function (L) {
@@ -2516,7 +2564,7 @@ function gambarPetaRow(isi) {
         .addTo(peta);
     });
     if (kena.length) peta.fitBounds(L.latLngBounds(kena).pad(0.15), { maxZoom: 17 });
-    else { peta.setView([-3.3, 121.0], 10); var m = $('#pr-pesan'); if (m) { m.hidden = false; m.textContent = 'Tidak ada titik untuk saringan ini.'; } }
+    else { peta.setView([-3.3, 121.0], 10); var m = $('#pr-pesan'); if (m) { m.hidden = false; m.textContent = wos.length ? 'Tidak ada titik berkoordinat untuk saringan ini.' : 'Tidak ada WO pada tanggal ini.'; } }
     setTimeout(function () { peta.invalidateSize(); }, 60);
     $('#pr-saya').onclick = function () {
       if (!navigator.geolocation) { toast('HP ini tidak mendukung lokasi.'); return; }
